@@ -21,17 +21,44 @@ jobs:
             unzip -o "$z"
           done
 
-      - name: Download sing-box libbox core
+       - name: Clone sing-box source
         run: |
-          mkdir -p app/libs
-          TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/SagerNet/sing-box/releases/latest | sed 's#.*/tag/##')
-          VER="${TAG#v}"
-          echo "Downloading sing-box $VER ($TAG)..."
-          curl -fL "https://github.com/SagerNet/sing-box/releases/download/${TAG}/libbox-${VER}-android.tar.gz" -o /tmp/libbox.tar.gz
-          tar -xzf /tmp/libbox.tar.gz -C /tmp
-          find /tmp -name "libbox.aar" -exec cp {} app/libs/libbox.aar \;
-          test -f app/libs/libbox.aar
-          ls -lh app/libs/
+          git clone --depth 1 https://github.com/SagerNet/sing-box.git /tmp/sing-box
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: /tmp/sing-box/go.mod
+
+      - name: Build sing-box libbox.aar
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/app/libs"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V | tail -n 1)"
+          export PATH="$PATH:$(go env GOPATH)/bin"
+
+          cd /tmp/sing-box
+          GOMOBILE_MOD=$(grep -E 'mobile' go.mod | awk '{print $1}' | head -n 1)
+          GOMOBILE_MOD="${GOMOBILE_MOD:-github.com/sagernet/gomobile}"
+          go install -v "${GOMOBILE_MOD}/cmd/gomobile"
+          go install -v "${GOMOBILE_MOD}/cmd/gobind"
+          gomobile init
+
+          if [ -f "cmd/internal/build_libbox/main.go" ]; then
+            go run ./cmd/internal/build_libbox -target android || \
+            gomobile bind -v -androidapi 26 -target=android/arm64 -javapkg=io.nekohasekai -libname=box \
+              -tags="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api" \
+              ./experimental/libbox
+          else
+            gomobile bind -v -androidapi 26 -target=android/arm64 -javapkg=io.nekohasekai -libname=box \
+              -tags="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api" \
+              ./experimental/libbox
+          fi
+
+          find /tmp/sing-box -name "libbox.aar" -exec cp {} "$GITHUB_WORKSPACE/app/libs/libbox.aar" \;
+          test -f "$GITHUB_WORKSPACE/app/libs/libbox.aar"
+          ls -lh "$GITHUB_WORKSPACE/app/libs/libbox.aar"
+          
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
