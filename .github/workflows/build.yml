@@ -21,7 +21,7 @@ jobs:
             unzip -o "$z"
           done
 
-       - name: Clone sing-box source
+      - name: Clone sing-box source
         run: |
           git clone --depth 1 https://github.com/SagerNet/sing-box.git /tmp/sing-box
 
